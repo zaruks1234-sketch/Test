@@ -1,0 +1,229 @@
+<!--
+3D Collect Game (single-file)
+How to use:
+1. Save this file as `3d-collect-game.html`.
+2. Open it in a modern browser (Chrome/Edge/Firefox). Internet required for Three.js CDN.
+
+Controls:
+- W/A/S/D or Arrow keys to move
+- Space to jump
+- R to reset the game
+
+What it includes:
+- Three.js ES module from unpkg
+- Simple player (sphere) moving across a textured ground
+- Collectible cubes spawn randomly; collecting increments score
+- Basic collision detection (distance-based)
+- Responsive canvas and simple HUD
+
+Credits: built for demonstration; you can expand with sound, levels, enemies, physics engines (Cannon/Ammo), or export to engines like Unity/Godot.
+-->
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>3D Collect Game</title>
+  <style>
+    html,body{height:100%;margin:0;overflow:hidden;background:#111}
+    #hud{position:fixed;left:12px;top:12px;color:#fff;font-family:Inter,system-ui,Arial,sans-serif;font-size:16px;z-index:2}
+    #hud button{margin-left:8px}
+    #info{position:fixed;right:12px;top:12px;color:#ddd;font-family:Inter,Arial;font-size:13px;z-index:2;text-align:right}
+    canvas{display:block}
+  </style>
+</head>
+<body>
+  <div id="hud">Score: <span id="score">0</span><button id="reset">Reset (R)</button></div>
+  <div id="info">Controls: W/A/S/D · Space jump · R reset</div>
+
+  <script type="module">
+    import * as THREE from 'https://unpkg.com/three@0.150.1/build/three.module.js';
+    import { OrbitControls } from 'https://unpkg.com/three@0.150.1/examples/jsm/controls/OrbitControls.js';
+
+    let scene, camera, renderer, controls;
+    let player, ground;
+    let collectibles = [];
+    let score = 0;
+    const collectibleCount = 12;
+    const worldSize = 80;
+
+    const keys = { forward:false, back:false, left:false, right:false, jump:false };
+    let velocityY = 0;
+    const gravity = -30;
+    const jumpPower = 10;
+
+    init();
+    animate();
+
+    function init(){
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x87ceeb);
+
+      camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 500);
+      camera.position.set(0, 14, 20);
+
+      renderer = new THREE.WebGLRenderer({antialias:true});
+      renderer.setSize(innerWidth, innerHeight);
+      renderer.shadowMap.enabled = true;
+      document.body.appendChild(renderer.domElement);
+
+      const hemi = new THREE.HemisphereLight(0xffffff, 0x444466, 0.9);
+      hemi.position.set(0,50,0);
+      scene.add(hemi);
+
+      const dir = new THREE.DirectionalLight(0xffffff, 0.8);
+      dir.position.set(10,30,10);
+      dir.castShadow = true;
+      dir.shadow.camera.left = -50; dir.shadow.camera.right = 50;
+      dir.shadow.camera.top = 50; dir.shadow.camera.bottom = -50;
+      scene.add(dir);
+
+      // ground
+      const gMat = new THREE.MeshStandardMaterial({color:0x228B22});
+      const gGeo = new THREE.PlaneGeometry(worldSize, worldSize);
+      ground = new THREE.Mesh(gGeo, gMat);
+      ground.rotation.x = -Math.PI/2;
+      ground.receiveShadow = true;
+      scene.add(ground);
+
+      // simple grid lines for orientation
+      const grid = new THREE.GridHelper(worldSize, worldSize/2, 0x000000, 0x444444);
+      scene.add(grid);
+
+      // player
+      const pGeo = new THREE.SphereGeometry(1.0, 24, 24);
+      const pMat = new THREE.MeshStandardMaterial({color:0xffaa00, metalness:0.2, roughness:0.6});
+      player = new THREE.Mesh(pGeo, pMat);
+      player.castShadow = true;
+      player.position.set(0,1,0);
+      scene.add(player);
+
+      // camera follow pivot
+      controls = new OrbitControls(camera, renderer.domElement);
+      controls.target.copy(player.position);
+      controls.enablePan = false;
+      controls.minDistance = 8;
+      controls.maxDistance = 40;
+      controls.maxPolarAngle = Math.PI/2 - 0.1;
+
+      spawnCollectibles(collectibleCount);
+
+      window.addEventListener('resize', onResize);
+      window.addEventListener('keydown', onKeyDown);
+      window.addEventListener('keyup', onKeyUp);
+
+      document.getElementById('reset').addEventListener('click', resetGame);
+      window.addEventListener('keypress', (e)=>{ if(e.key==='r' || e.key==='R') resetGame(); });
+    }
+
+    function spawnCollectibles(n){
+      // remove old
+      collectibles.forEach(c=>scene.remove(c.mesh));
+      collectibles = [];
+
+      for(let i=0;i<n;i++){
+        const size = 1 + Math.random()*0.8;
+        const geo = new THREE.BoxGeometry(size,size,size);
+        const mat = new THREE.MeshStandardMaterial({color: new THREE.Color().setHSL(Math.random(),0.6,0.5)});
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.castShadow = true;
+        const x = (Math.random()-0.5)* (worldSize-10);
+        const z = (Math.random()-0.5)* (worldSize-10);
+        mesh.position.set(x, size/2, z);
+        scene.add(mesh);
+        collectibles.push({mesh, size});
+      }
+
+      score = 0; updateHUD();
+    }
+
+    function updateHUD(){
+      document.getElementById('score').textContent = score;
+    }
+
+    function resetGame(){
+      spawnCollectibles(collectibleCount);
+      player.position.set(0,1,0);
+      velocityY = 0;
+      controls.target.copy(player.position);
+    }
+
+    function onResize(){
+      camera.aspect = innerWidth/innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    }
+
+    function onKeyDown(e){
+      if(e.key==='w' || e.key==='W' || e.key==='ArrowUp') keys.forward = true;
+      if(e.key==='s' || e.key==='S' || e.key==='ArrowDown') keys.back = true;
+      if(e.key==='a' || e.key==='A' || e.key==='ArrowLeft') keys.left = true;
+      if(e.key==='d' || e.key==='D' || e.key==='ArrowRight') keys.right = true;
+      if(e.code === 'Space') keys.jump = true;
+    }
+    function onKeyUp(e){
+      if(e.key==='w' || e.key==='W' || e.key==='ArrowUp') keys.forward = false;
+      if(e.key==='s' || e.key==='S' || e.key==='ArrowDown') keys.back = false;
+      if(e.key==='a' || e.key==='A' || e.key==='ArrowLeft') keys.left = false;
+      if(e.key==='d' || e.key==='D' || e.key==='ArrowRight') keys.right = false;
+      if(e.code === 'Space') keys.jump = false;
+    }
+
+    const tempVec = new THREE.Vector3();
+    function animate(){
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, 0.016 * (1)); // fixed-ish timestep
+
+      // movement
+      let dirX = 0, dirZ = 0;
+      if(keys.forward) dirZ -= 1;
+      if(keys.back) dirZ += 1;
+      if(keys.left) dirX -= 1;
+      if(keys.right) dirX += 1;
+      const len = Math.hypot(dirX, dirZ);
+      const speed = 10;
+      if(len>0){ dirX/=len; dirZ/=len; }
+
+      // simple ground constraint y
+      const onGround = player.position.y <= 1.001;
+      if(onGround) player.position.y = 1;
+
+      if(keys.jump && onGround){ velocityY = jumpPower; }
+      velocityY += gravity * dt;
+      player.position.y += velocityY * dt;
+      if(player.position.y < 1){ player.position.y = 1; velocityY = 0; }
+
+      player.position.x += dirX * speed * dt;
+      player.position.z += dirZ * speed * dt;
+
+      // clamp within world
+      player.position.x = Math.max(-worldSize/2 + 1, Math.min(worldSize/2 -1, player.position.x));
+      player.position.z = Math.max(-worldSize/2 + 1, Math.min(worldSize/2 -1, player.position.z));
+
+      // collectibles collision
+      for(let i = collectibles.length-1; i>=0; i--){
+        const c = collectibles[i];
+        const dist = player.position.distanceTo(c.mesh.position);
+        if(dist < 1.6 + c.size/2){
+          // collect
+          scene.remove(c.mesh);
+          collectibles.splice(i,1);
+          score++;
+          updateHUD();
+        } else {
+          // simple bobbing animation
+          c.mesh.position.y = 0.75 + Math.sin(performance.now()/400 + i) * 0.25 + c.size/2;
+          c.mesh.rotation.y += 0.01 + i*0.0005;
+        }
+      }
+
+      // camera follow
+      controls.target.lerp(player.position, 0.12);
+      controls.update();
+
+      renderer.render(scene, camera);
+    }
+  </script>
+</body>
+</html>
